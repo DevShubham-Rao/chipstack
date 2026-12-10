@@ -1,7 +1,9 @@
 # Chipstack
 
-Online poker chip counter. Make a room, share the 4-character code (or the invite link), everyone plays from their own phone.
+Online poker with friends. Make a room, share the 4-character code (or the invite link), everyone plays from their own phone. It deals the cards and counts the chips, or turn "Deal cards" off (at creation or in Players) to use it as a chip counter only.
 
+- Deals hole cards, flop, turn and river; auto-picks winners; all-in hands flip face-up and the board runs out automatically
+- Rules panel: hand rankings (your current hand highlighted) and the deck of unseen cards
 - Rooms with join codes, up to 10 players, rejoin after refresh
 - Live pot with chip graphics, bets in front of each player, dealer/SB/BB buttons
 - Turn-based betting: fold / check / call / raise (slider, ½ pot, ¾ pot, pot, 2x, all-in)

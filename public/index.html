@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Chipstack — online poker chip counter</title>
+<title>Chipstack — play poker online with friends</title>
 <meta name="theme-color" content="#0a0e13">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23d64545'/%3E%3Ccircle cx='32' cy='32' r='21' fill='none' stroke='%23fff' stroke-width='5' stroke-dasharray='10 9'/%3E%3Ccircle cx='32' cy='32' r='12' fill='%23f0c566'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -75,7 +75,7 @@ label{display:block;font-size:12px;font-weight:600;letter-spacing:.06em;text-tra
 .handinfo{color:var(--mut);font-size:13px;font-weight:600;text-align:center}
 .hbtn{padding:8px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-size:14px;font-weight:600}
 .stage{flex:1;min-height:0;position:relative;padding:6px 10px}
-.table{position:relative;width:100%;height:100%;max-width:1000px;margin:0 auto}
+.table{position:relative;width:100%;height:calc(100% - 14px);margin:14px auto 0;max-width:1000px}
 .rail{position:absolute;inset:calc(var(--sh)/2) calc(var(--sw)/2);border-radius:999px;padding:11px;background:linear-gradient(145deg,#3b2a1d,#1a120c);box-shadow:0 24px 70px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.12)}
 .felt{position:relative;width:100%;height:100%;border-radius:999px;background:radial-gradient(ellipse at 50% 38%,#238f63 0%,#176a4c 52%,#0d4733 100%);box-shadow:inset 0 0 70px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.07);display:grid;place-items:center}
 .felt::after{content:"";position:absolute;inset:16px;border-radius:999px;border:1.5px dashed rgba(255,255,255,.12);pointer-events:none}
@@ -136,6 +136,37 @@ details.helper summary{cursor:pointer;font-weight:700;color:var(--gold)}
 .elig button:disabled{cursor:default}
 .two{display:flex;gap:10px;margin-top:10px}.two .btn{flex:1}
 
+/* cards */
+.pc{width:var(--cw,44px);height:calc(var(--cw,44px)*1.4);border-radius:calc(var(--cw,44px)*.14);background:#fafafa;color:#14171c;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;font-weight:800;box-shadow:0 3px 8px rgba(0,0,0,.45);flex:none}
+.pc.fresh{animation:dealin .3s ease-out}
+.pc b{font-size:calc(var(--cw,44px)*.44)}.pc i{font-style:normal;font-size:calc(var(--cw,44px)*.5)}
+.pc.red{color:#d02f3a}
+.pc.back{background:repeating-linear-gradient(45deg,#1d3f7a 0 4px,#173362 4px 8px);border:2px solid #fafafa}
+.pc.slot{background:rgba(0,0,0,.18);box-shadow:none;border:1.5px dashed rgba(255,255,255,.22)}
+@keyframes dealin{from{transform:translateY(-14px) scale(.85);opacity:0}}
+.board{display:flex;gap:6px;--cw:46px}
+.hole{position:absolute;right:-2px;top:-26px;display:flex;gap:2px;--cw:24px}
+.hole .pc{box-shadow:0 2px 4px rgba(0,0,0,.5)}
+.hole.mine{right:auto;left:50%;top:auto;bottom:calc(100% + 8px);transform:translateX(-50%);--cw:50px;gap:5px;z-index:4}
+.seat.win{border-color:var(--green);box-shadow:0 0 0 3px rgba(47,191,122,.4),0 8px 20px rgba(0,0,0,.45)}
+.hn{position:absolute;left:50%;top:100%;transform:translate(-50%,4px);font-size:10px;font-weight:700;white-space:nowrap;padding:2px 8px;border-radius:99px;background:#000;color:#fff;z-index:5}
+.seat.win .hn{background:var(--green);color:#04210f}
+.bigcode{font-family:var(--mono);font-weight:800;font-size:44px;letter-spacing:.25em;color:var(--gold);padding-left:.25em}
+.chk{display:flex;gap:10px;align-items:flex-start;text-transform:none;letter-spacing:0;font-size:14px;font-weight:500;color:var(--txt);margin-top:16px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:#d9a441;flex:none;margin-top:1px}
+.handbadge{background:rgba(76,155,232,.12);border:1px solid rgba(76,155,232,.4);color:#a9d0ff;padding:5px 11px;border-radius:99px;font-weight:700;font-size:13px}
+.handbadge b{color:#fff;font-family:var(--sans)}
+.deck{display:grid;grid-template-columns:repeat(13,1fr);gap:3px}
+.dc{aspect-ratio:5/7;border-radius:4px;background:#fafafa;color:#14171c;font-weight:800;font-size:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.dc.red{color:#d02f3a}.dc.gone{opacity:.13}
+.rk{padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:rgba(255,255,255,.03)}
+.rk.on{border-color:var(--gold);background:rgba(240,197,102,.1)}
+.rk .t{font-weight:800;display:flex;gap:8px;align-items:center}.rk .t span{font-family:var(--mono);color:var(--mut);font-size:12px}
+.rk .d{font-size:12px;color:var(--mut);margin-top:2px}
+.rk .cards{display:flex;gap:3px;--cw:28px;margin-top:8px}
+.rk .cards .pc{box-shadow:0 1px 3px rgba(0,0,0,.5)}
+ul.how{margin:6px 0 0;padding-left:18px;color:#cdd6e1;font-size:14px;line-height:1.5}
+ul.how li{margin-bottom:6px}
 /* sheet */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:20}
 .sheet{position:fixed;right:0;top:0;bottom:0;width:min(420px,100%);background:var(--panel);border-left:1px solid var(--line);z-index:21;display:flex;flex-direction:column;box-shadow:-20px 0 60px rgba(0,0,0,.5);animation:slide .18s ease-out}
@@ -160,12 +191,13 @@ details.helper summary{cursor:pointer;font-weight:700;color:var(--gold)}
 
 @media (max-width:640px){
   :root{--sw:98px;--sh:42px}
-  .brand span{display:none}
+  .brand{display:none}.top{gap:6px;padding-left:10px;padding-right:10px}.hbtn{padding:7px 10px;font-size:13px}.room{padding-left:10px}.room b{font-size:15px}
   .nm{font-size:12px;max-width:58px}.sk{font-size:12px}
   .hero h1{font-size:36px}
   .handinfo{display:none}
   .stage{padding:4px 6px}
   .actions .btn{font-size:15px}
+  .board{--cw:36px;gap:4px}.hole.mine{--cw:42px}.hole{--cw:21px}.bigcode{font-size:36px}
   .center{max-width:58%}.odds{font-size:11.5px;padding:5px 9px}.potamt b{font-size:26px}
 }
 </style>
@@ -177,7 +209,7 @@ details.helper summary{cursor:pointer;font-weight:700;color:var(--gold)}
   <div class="hero">
     <div class="logo" id="logo"></div>
     <h1>Chipstack</h1>
-    <p>Live poker chip counter for home games. Make a room, share the code, play.</p>
+    <p>Play poker with friends. Make a room, share the code, and it deals the cards and counts the chips.</p>
     <div id="resume" class="resume" hidden>
       <div><div style="font-weight:700">Welcome back</div><div style="color:var(--mut);font-size:14px">Room <b class="mono" id="resumeCode" style="color:var(--gold)"></b> is still going</div></div>
       <button class="btn gold" id="resumeBtn" style="padding:10px 16px">Resume</button>
@@ -196,6 +228,7 @@ details.helper summary{cursor:pointer;font-weight:700;color:var(--gold)}
           <input class="inp mono" id="bb" inputmode="numeric" value="10" aria-label="Big blind">
         </div>
         <div class="pills" id="blindPills"><button class="pill" data-v="0,0">No blinds</button><button class="pill" data-v="5,10">5 / 10</button><button class="pill" data-v="25,50">25 / 50</button><button class="pill" data-v="50,100">50 / 100</button></div>
+        <label class="chk"><input type="checkbox" id="dealCards" checked><span>Deal the cards (hole cards, flop, turn &amp; river). Turn off to use it only as a chip counter.</span></label>
         <button class="btn gold full" id="createBtn">Create room</button>
       </div>
       <div id="joinBox" hidden>
@@ -214,6 +247,7 @@ details.helper summary{cursor:pointer;font-weight:700;color:var(--gold)}
     <div class="brand" id="brand"><span>Chipstack</span></div>
     <div class="room"><i class="dot" id="conn"></i><b id="roomCode"></b><button id="copyBtn">Copy link</button></div>
     <div class="sp handinfo" id="handInfo"></div>
+    <button class="hbtn" id="btnRules">Rules</button>
     <button class="hbtn" id="btnPlayers">Players</button>
     <button class="hbtn" id="btnLog">Log</button>
   </div>
@@ -234,7 +268,17 @@ const short = n => n >= 1e6 ? (n/1e6).toFixed(n%1e6?1:0)+'M' : n >= 1e4 ? (n/1e3
 const store = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }, del(k){ try { localStorage.removeItem(k); } catch {} } };
 const hue = id => { let h = 0; for (const c of id) h = (h*31 + c.charCodeAt(0)) % 360; return h; };
 
+let freshBoardFrom = 99, freshHole = false;
 let S = null, session = null, es = null, sheet = null, raiseTo = 0, barKey = '', outs = 4, prevTurn = null, toastT;
+
+/* ---------- cards ---------- */
+const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const rankTxt = c => c[0] === 'T' ? '10' : c[0];
+function card(code, extra = '') {
+  if (!code) return `<div class="pc back ${extra}"></div>`;
+  return `<div class="pc ${code[1] === 'h' || code[1] === 'd' ? 'red' : ''} ${extra}"><b>${rankTxt(code)}</b><i>${SUIT[code[1]]}</i></div>`;
+}
+let seenBoard = 0, seenHole = '';
 
 /* ---------- chips ---------- */
 const DEN = [[1e6,'#18b6c4'],[1e5,'#d94fa0'],[25000,'#2f7fd1'],[5000,'#e8892f'],[1000,'#e3bb3f'],[500,'#8a55d1'],[100,'#2b2f36'],[25,'#2f9e5b'],[5,'#d64545'],[1,'#e9e9ec']];
@@ -274,7 +318,7 @@ const needName = () => { const n = $('#name').value.trim(); if (!n) { toast('Ent
 $('#createBtn').onclick = async () => {
   const name = needName(); if (!name) return;
   try {
-    const r = await api('/api/create', { name, startStack: intIn('#stack', 1000), sb: intIn('#sb', 0), bb: intIn('#bb', 0) });
+    const r = await api('/api/create', { name, startStack: intIn('#stack', 1000), sb: intIn('#sb', 0), bb: intIn('#bb', 0), dealCards: $('#dealCards').checked });
     enter(r.code, r.token);
   } catch (e) { toast(e.message); }
 };
@@ -302,7 +346,7 @@ function leaveToLanding(msg) {
   if (es) { es.close(); es = null; }
   S = null; session = null; sheet = null; $('#overlay').hidden = true;
   store.del('chipstack.session'); history.replaceState(null, '', location.pathname);
-  $('#app').hidden = true; $('#landing').hidden = false; $('#resume').hidden = true; document.title = 'Chipstack — online poker chip counter';
+  $('#app').hidden = true; $('#landing').hidden = false; $('#resume').hidden = true; document.title = 'Chipstack — play poker online with friends';
   if (msg) toast(msg);
 }
 
@@ -339,7 +383,7 @@ function render(first) {
   $('#roomCode').textContent = S.code;
   $('#handInfo').textContent = S.handNo ? `Hand ${S.handNo}${S.street && S.phase !== 'lobby' ? ' · ' + S.street[0].toUpperCase() + S.street.slice(1) : ''} · Blinds ${fmt(S.settings.sb)}/${fmt(S.settings.bb)}` : `Blinds ${fmt(S.settings.sb)}/${fmt(S.settings.bb)}`;
   renderTable(); renderBar(first);
-  if (sheet) renderSheet();
+  if (sheet && !(sheet === 'players' && $('#overlay').contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) renderSheet();
   const mine = S.phase === 'betting' && S.turnId === S.you;
   if (mine && prevTurn !== S.you) { try { navigator.vibrate && navigator.vibrate([90, 60, 90]); } catch {} }
   prevTurn = mine ? S.you : null;
@@ -352,7 +396,10 @@ function renderTable() {
   const sw = parseFloat(cs.getPropertyValue('--sw')), sh = parseFloat(cs.getPropertyValue('--sh'));
   const rx = 50 - (sw / 2 + 2) / W * 100, ry = 50 - (sh / 2 + 6) / H * 100;
   const ps = S.players, n = ps.length, mi = Math.max(0, ps.findIndex(p => p.id === S.you));
+  const holeKey = (ps[mi] && ps[mi].cards || []).join('');
+  freshBoardFrom = S.board.length > seenBoard ? seenBoard : 99; freshHole = holeKey !== seenHole && holeKey !== '';
   let h = `<div class="rail"><div class="felt">${centerHTML()}</div></div>`;
+  seenBoard = S.board.length; seenHole = holeKey;
   ps.forEach((p, i) => {
     const th = Math.PI / 2 + ((i - mi + n) % n) * 2 * Math.PI / n, c = Math.cos(th), s = Math.sin(th);
     h += seatHTML(p, 50 + rx * c, 50 + ry * s);
@@ -371,24 +418,37 @@ function seatHTML(p, x, y) {
   else if (p.folded) stat = '<i class="stat">FOLDED</i>';
   else if (p.sitOut && !p.inHand) stat = '<i class="stat">SITTING OUT</i>';
   else if (p.stack === 0 && !p.inHand) stat = '<i class="stat">BUSTED</i>';
-  return `<div class="${cls}" style="left:${x}%;top:${y}%">
+  let cards = '';
+  if (p.cards) cards = `<div class="hole ${p.id === S.you ? 'mine' : ''}">${p.cards.map(c => card(c, p.id === S.you && freshHole ? 'fresh' : '')).join('')}</div>`;
+  else if (p.hasCards) cards = `<div class="hole">${card(null)}${card(null)}</div>`;
+  if (p.handName && !p.folded) stat = `<i class="hn">${esc(p.handName)}</i>`;
+  const win = S.phase === 'lobby' && S.winners && S.winners.includes(p.id);
+  return `<div class="${cls}${win ? ' win' : ''}" style="left:${x}%;top:${y}%">${cards}
     <div class="av" style="--h:${hue(p.id)}">${esc([...p.name][0].toUpperCase())}${badge}${p.connected ? '' : '<i class="away" title="Disconnected"></i>'}</div>
     <div class="who"><div class="nm">${esc(p.name)}</div><div class="sk">${fmt(p.stack)}</div></div>${stat}</div>`;
 }
 
+function boardHTML() {
+  if (!S.settings.dealCards || (S.phase === 'lobby' && !S.board.length)) return '';
+  let h = '<div class="board">';
+  for (let i = 0; i < 5; i++) h += S.board[i] ? card(S.board[i], i >= freshBoardFrom ? 'fresh' : '') : '<div class="pc slot"></div>';
+  return h + '</div>';
+}
 function centerHTML() {
   if (S.phase === 'lobby') {
-    const body = S.lastResult ? `<div class="result">${esc(S.lastResult)}</div>` : '';
     const elig = S.players.filter(p => p.stack > 0 && !p.sitOut).length;
-    return `<div class="center">${body}<div class="waiting">${elig < 2 ? 'Need at least 2 players with chips' : isHost() ? 'Ready when you are' : `Waiting for ${esc(nameOf(S.hostId))} to deal`}</div></div>`;
+    const wait = `<div class="waiting">${elig < 2 ? 'Need at least 2 players with chips' : isHost() ? 'Ready when you are' : `Waiting for ${esc(nameOf(S.hostId))} to deal`}</div>`;
+    if (S.handNo === 0) return `<div class="center"><div class="street">Room code</div><div class="bigcode">${esc(S.code)}</div><div class="waiting">${S.players.length} at the table · friends join with this code</div>${wait}</div>`;
+    return `<div class="center">${boardHTML()}${S.lastResult ? `<div class="result">${esc(S.lastResult)}</div>` : ''}${wait}</div>`;
   }
-  const collected = S.pot - S.bets;
+  const collected = S.pot - S.bets, deal = S.settings.dealCards;
   let odds = '';
   if (S.phase === 'betting' && S.turnId && S.turnToCall > 0) {
     const o = potOdds(S.turnToCall, S.pot);
     odds = `<div class="odds">${esc(nameOf(S.turnId))} faces <b>${fmt(S.turnToCall)}</b> into <b>${fmt(S.pot)}</b> · needs <b>${pct(o.pct)}</b> (${ratio(o.ratio)})</div>`;
-  } else if (S.phase === 'showdown') odds = '<div class="odds">Showdown — host picks the winner</div>';
-  return `<div class="center"><div class="street">${esc(S.street || '')}</div>${collected > 0 ? chipStacks(collected, 28) : '<div style="height:8px"></div>'}<div class="potamt">Pot<b>${fmt(S.pot)}</b></div>${odds}</div>`;
+  } else if (S.phase === 'runout') odds = '<div class="odds">All-in — dealing out the board…</div>';
+  else if (S.phase === 'showdown') odds = '<div class="odds">Showdown — host picks the winner</div>';
+  return `<div class="center">${deal ? '' : `<div class="street">${esc(S.street || '')}</div>`}${boardHTML()}${collected > 0 ? chipStacks(collected, deal ? 20 : 28) : '<div style="height:6px"></div>'}<div class="potamt">Pot<b>${fmt(S.pot)}</b></div>${odds}</div>`;
 }
 
 /* ---------- action bar ---------- */
@@ -396,12 +456,13 @@ function renderBar(force) {
   const m = me(), bar = $('#bar');
   const myTurn = S.phase === 'betting' && S.turnId === S.you;
   bar.classList.toggle('myturn', myTurn);
-  const key = [S.phase, S.turnId, S.currentBet, S.pot, S.street, m.stack, m.bet, m.inHand, m.folded, m.sitOut, S.hostId === S.you, JSON.stringify(S.sd), S.players.length, S.handNo].join('|');
+  const key = [S.phase, S.turnId, S.currentBet, S.pot, S.street, m.stack, m.bet, m.inHand, m.folded, m.sitOut, S.myHand && S.myHand.name, S.hostId === S.you, JSON.stringify(S.sd), S.players.length, S.handNo].join('|');
   if (key === barKey && !force) return;
   barKey = key;
   let h = '';
   if (S.phase === 'lobby') h = lobbyBar(m);
   else if (S.phase === 'showdown') h = showdownBar();
+  else if (S.phase === 'runout') h = infoRow(m) + '<p class="hint">All-in! Cards are being dealt out…</p>';
   else if (!m.inHand) h = infoRow(m) + '<p class="hint">You\'ll be dealt in next hand.</p>';
   else if (m.folded) h = infoRow(m) + '<p class="hint">You folded. Waiting for the hand to finish…</p>';
   else if (m.allIn) h = infoRow(m) + '<p class="hint">You\'re all-in. Good luck!</p>';
@@ -413,7 +474,7 @@ function renderBar(force) {
 
 function infoRow(m) {
   const o = S.me ? potOdds(S.me.toCall, S.pot) : null;
-  return `<div class="info"><span>Stack <b>${fmt(m.stack)}</b></span><span>In pot <b>${fmt(m.contrib)}</b></span>${o ? `<span class="oddsbadge">Pot odds <span>${pct(o.pct)} · ${ratio(o.ratio)}</span></span>` : ''}</div>`;
+  return `<div class="info"><span>Stack <b>${fmt(m.stack)}</b></span><span>In pot <b>${fmt(m.contrib)}</b></span>${S.myHand && m.inHand && !m.folded ? `<span class="handbadge">You have <b>${esc(S.myHand.name)}</b></span>` : ''}${o ? `<span class="oddsbadge">Pot odds <span>${pct(o.pct)} · ${ratio(o.ratio)}</span></span>` : ''}</div>`;
 }
 
 function lobbyBar(m) {
@@ -525,10 +586,53 @@ function renderSheet() {
   const keepScroll = ov.querySelector('.body') ? ov.querySelector('.body').scrollTop : 0;
   let body = '';
   if (sheet === 'log') body = S.log.slice().reverse().map(t => `<div class="logl ${t.startsWith('—') ? 'h' : ''}">${esc(t)}</div>`).join('') || '<p class="hint">Nothing yet.</p>';
+  else if (sheet === 'rules') body = rulesBody();
   else body = playersBody();
-  ov.innerHTML = `<div class="scrim" id="scrim"></div><aside class="sheet" role="dialog" aria-label="${sheet === 'log' ? 'Game log' : 'Players'}"><header>${sheet === 'log' ? 'Game log' : 'Players'}<button class="x" id="xs">Close</button></header><div class="body">${body}</div></aside>`;
+  const title = { log: 'Game log', rules: 'Rules & deck', players: 'Players' }[sheet];
+  ov.innerHTML = `<div class="scrim" id="scrim"></div><aside class="sheet" role="dialog" aria-label="${title}"><header>${title}<button class="x" id="xs">Close</button></header><div class="body">${body}</div></aside>`;
   ov.querySelector('.body').scrollTop = keepScroll;
   $('#scrim').onclick = $('#xs').onclick = closeSheet;
+}
+const HANDS = [
+  { cat: 8, royal: true, t: 'Royal flush', d: 'A-K-Q-J-10, all the same suit', c: 'As Ks Qs Js Ts' },
+  { cat: 8, t: 'Straight flush', d: 'Five in a row, all the same suit', c: '9h 8h 7h 6h 5h' },
+  { cat: 7, t: 'Four of a kind', d: 'Four cards of the same rank', c: 'Qs Qh Qd Qc 4s' },
+  { cat: 6, t: 'Full house', d: 'Three of a kind plus a pair', c: 'Js Jh Jd 8c 8s' },
+  { cat: 5, t: 'Flush', d: 'Any five cards of the same suit', c: 'Kd Td 8d 5d 2d' },
+  { cat: 4, t: 'Straight', d: 'Five in a row, any suits (ace can be high or low)', c: '9s 8h 7d 6c 5s' },
+  { cat: 3, t: 'Three of a kind', d: 'Three cards of the same rank', c: '7s 7h 7d Kc 2s' },
+  { cat: 2, t: 'Two pair', d: 'Two different pairs', c: 'Ah Ad 6c 6s 3d' },
+  { cat: 1, t: 'One pair', d: 'Two cards of the same rank', c: 'Th Td Ac 7s 4d' },
+  { cat: 0, t: 'High card', d: 'None of the above: your highest card plays', c: 'Ah Jd 8c 5s 2d' }];
+function rulesBody() {
+  let h = '';
+  if (S.myHand) h += `<div class="info" style="margin-bottom:0">Your best hand right now: <span class="handbadge"><b>${esc(S.myHand.name)}</b></span></div>`;
+  h += '<div class="h3">Deck: cards left</div>';
+  if (!S.settings.dealCards) h += '<p class="hint">Cards are off in this room, so there is no deck to track. The host can turn on “Deal cards” in Players.</p>';
+  else {
+    const known = new Set(S.known || []);
+    h += `<p class="hint"><b style="color:var(--txt)">${52 - known.size}</b> of 52 cards are still unseen to you. Faded cards are in your hand, on the board, or shown at showdown. Opponents’ hidden cards count as unseen.</p><div class="deck">`;
+    for (const su of 'shcd') for (const r of 'AKQJT98765432') {
+      const c = r + su;
+      h += `<div class="dc ${su === 'h' || su === 'd' ? 'red' : ''} ${known.has(c) ? 'gone' : ''}"><span>${rankTxt(c)}</span><span>${SUIT[su]}</span></div>`;
+    }
+    h += '</div>';
+  }
+  h += '<div class="h3">Hand rankings (best to worst)</div>';
+  HANDS.forEach((r, i) => {
+    const on = S.myHand && S.myHand.cat === r.cat && (r.cat !== 8 || !!r.royal === !!S.myHand.royal);
+    h += `<div class="rk ${on ? 'on' : ''}"><div class="t"><span>${i + 1}</span>${r.t}${on ? '<span style="color:var(--gold)">← you</span>' : ''}</div><div class="d">${r.d}</div><div class="cards">${r.c.split(' ').map(c => card(c)).join('')}</div></div>`;
+  });
+  h += `<div class="h3">How a hand works</div><ul class="how">
+    <li>Everyone gets 2 private cards. Five shared cards come out in stages: the <b>flop</b> (3), the <b>turn</b> (1) and the <b>river</b> (1).</li>
+    <li>There is a betting round before the flop and after each stage. On your turn you can fold, check (if nobody bet), call, or raise.</li>
+    <li>The two players after the dealer button post forced bets, the <b>small</b> and <b>big blind</b>, to start the pot.</li>
+    <li>Your best five cards out of your 2 plus the 5 shared cards make your hand. The best hand wins, and ties split the pot.</li>
+    <li><b>All-in:</b> once everyone left is all-in or has called, the hands are turned face-up and the rest of the board is dealt automatically.</li>
+    <li><b>Side pots:</b> if players are all-in for different amounts, extra pots are made, and you can only win as much as you matched.</li>
+    <li>Pot odds = the call ÷ (pot + the call). If your chance to win is higher than that percentage, calling is profitable over time.</li>
+    <li>Shortcuts on your turn: <b>F</b> folds, <b>C</b> checks or calls.</li></ul>`;
+  return h;
 }
 function playersBody() {
   const host = isHost(), lobby = S.phase === 'lobby', m = me();
@@ -543,7 +647,7 @@ function playersBody() {
     const add = host && lobby ? `<div class="addrow"><input inputmode="numeric" placeholder="Add chips" id="add-${p.id}"><button class="mini" data-s="addChips" data-p="${p.id}">+ Add</button></div>` : '';
     return `<div class="prow" style="flex-wrap:wrap"><div class="av" style="--h:${hue(p.id)}">${esc([...p.name][0].toUpperCase())}</div><div class="grow"><div style="font-weight:700">${esc(p.name)}${p.id === S.you ? ' (you)' : ''}${st}</div><div class="sub mono">${fmt(p.stack)} chips${p.sitOut ? ' · sitting out' : ''}</div></div>${acts}${add}</div>`;
   }).join('');
-  if (host) h += `<div class="h3">Blinds (next hand)</div><div style="display:flex;gap:8px"><input class="inp mono" id="setSb" inputmode="numeric" value="${S.settings.sb}" aria-label="Small blind"><input class="inp mono" id="setBb" inputmode="numeric" value="${S.settings.bb}" aria-label="Big blind"><button class="btn gold" data-s="settings" style="padding:10px 16px">Save</button></div>`;
+  if (host) h += `<div class="h3">Table settings (next hand)</div><label class="chk" style="margin:0 0 10px"><input type="checkbox" id="setDeal" ${S.settings.dealCards ? 'checked' : ''}><span>Deal the cards (hole cards, flop, turn, river). Off = chip counter only.</span></label><div style="display:flex;gap:8px"><input class="inp mono" id="setSb" inputmode="numeric" value="${S.settings.sb}" aria-label="Small blind"><input class="inp mono" id="setBb" inputmode="numeric" value="${S.settings.bb}" aria-label="Big blind"><button class="btn gold" data-s="settings" style="padding:10px 16px">Save</button></div>`;
   if (host && S.phase !== 'lobby') h += `<div class="h3">Hand</div><button class="btn red" data-s="cancelHand" style="width:100%">Cancel hand &amp; return chips</button>`;
   h += `<div class="h3">You</div><div class="two" style="margin-top:0"><button class="btn ghost" data-s="sitOut" data-v="${m.sitOut ? 0 : 1}">${m.sitOut ? 'Sit back in' : 'Sit out next hand'}</button><button class="btn red" data-s="leave" id="leaveBtn">${leaveArmed ? 'Tap again to leave' : 'Leave room'}</button></div>`;
   return h;
@@ -552,7 +656,7 @@ $('#overlay').addEventListener('click', async e => {
   const b = e.target.closest('button[data-s]'); if (!b) return;
   const a = b.dataset.s, p = b.dataset.p;
   if (a === 'addChips') { const v = parseInt(($('#add-' + p).value || '').replace(/\D/g, ''), 10); if (!v) return toast('Enter an amount'); return act('addChips', { player: p, amount: v }); }
-  if (a === 'settings') return act('settings', { sb: intIn('#setSb', 0), bb: intIn('#setBb', 0) }).then(() => toast('Blinds saved'));
+  if (a === 'settings') return act('settings', { sb: intIn('#setSb', 0), bb: intIn('#setBb', 0), dealCards: $('#setDeal').checked }).then(() => toast('Settings saved for the next hand'));
   if (a === 'sitOut') return act('sitOut', { value: b.dataset.v === '1' });
   if (a === 'leave') {
     if (!leaveArmed) { leaveArmed = true; renderSheet(); setTimeout(() => { leaveArmed = false; if (sheet) renderSheet(); }, 3000); return; }
@@ -562,6 +666,7 @@ $('#overlay').addEventListener('click', async e => {
   if (a === 'cancelHand') { closeSheet(); return act('cancelHand'); }
   act(a, { player: p });
 });
+$('#btnRules').onclick = () => openSheet('rules');
 $('#btnPlayers').onclick = () => openSheet('players');
 $('#btnLog').onclick = () => openSheet('log');
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheet) closeSheet(); });
