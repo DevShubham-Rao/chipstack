@@ -237,7 +237,7 @@ ul.how li{margin-bottom:6px}
         <button class="btn gold full" id="joinBtn">Join room</button>
       </div>
     </div>
-    <div class="fine">No accounts. Anyone with the code can join (up to 10 players).</div>
+    <div class="fine">No accounts or server. The host’s device runs the game, so the host keeps their tab open. Up to 10 players.</div>
   </div>
 </div>
 
@@ -258,6 +258,469 @@ ul.how li{margin-bottom:6px}
 <div id="overlay" hidden></div>
 <div id="toast" role="status"></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.5/peerjs.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';document.head.appendChild(s)"></script>
+<script>
+/* Game engine: runs in the host's browser. Same rules as before, no server needed. */
+window.Engine = (() => {
+'use strict';
+const randInt = n => { const lim = Math.floor(4294967296 / n) * n, b = new Uint32Array(1); let x; do { crypto.getRandomValues(b); x = b[0]; } while (x >= lim); return x % n; };
+const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+const MAX_PLAYERS = 10;
+const MAX_ROOMS = 1000;
+const rooms = new Map();
+
+/* ---------- cards ---------- */
+const RANKS = '23456789TJQKA';
+const SUITS = 'shdc';
+const DECK = []; for (const r of RANKS) for (const su of SUITS) DECK.push(r + su);
+const PLURAL = ['', '', 'Twos', 'Threes', 'Fours', 'Fives', 'Sixes', 'Sevens', 'Eights', 'Nines', 'Tens', 'Jacks', 'Queens', 'Kings', 'Aces'];
+const SINGLE = ['', '', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Jack', 'Queen', 'King', 'Ace'];
+function shuffled() { const d = DECK.slice(); for (let i = d.length - 1; i > 0; i--) { const j = randInt(i + 1); [d[i], d[j]] = [d[j], d[i]]; } return d; }
+const rk = c => RANKS.indexOf(c[0]) + 2;
+function eval5(cs) {
+  const r = cs.map(rk).sort((a, b) => b - a), cnt = {};
+  r.forEach(x => { cnt[x] = (cnt[x] || 0) + 1; });
+  const g = Object.entries(cnt).map(([k, v]) => [v, +k]).sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  const full = cs.length === 5, flush = full && cs.every(c => c[1] === cs[0][1]);
+  let sh = 0;
+  if (full && g.length === 5) { if (r[0] - r[4] === 4) sh = r[0]; else if (r.join() === '14,5,4,3,2') sh = 5; }
+  const tb = g.map(x => x[1]);
+  if (sh && flush) return [8, sh];
+  if (g[0][0] === 4) return [7, ...tb];
+  if (g[0][0] === 3 && g[1] && g[1][0] === 2) return [6, ...tb];
+  if (flush) return [5, ...r];
+  if (sh) return [4, sh];
+  if (g[0][0] === 3) return [3, ...tb];
+  if (g[0][0] === 2 && g[1] && g[1][0] === 2) return [2, ...tb];
+  if (g[0][0] === 2) return [1, ...tb];
+  return [0, ...tb];
+}
+const cmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) return d; } return 0; };
+function bestHand(cards) {
+  if (cards.length <= 5) return eval5(cards);
+  let best = null; const n = cards.length;
+  const pick = (start, chosen) => {
+    if (chosen.length === 5) { const sc = eval5(chosen); if (!best || cmp(sc, best) > 0) best = sc; return; }
+    for (let i = start; i < n; i++) { chosen.push(cards[i]); pick(i + 1, chosen); chosen.pop(); }
+  };
+  pick(0, []);
+  return best;
+}
+function handInfo(sc) {
+  const c = sc[0];
+  const names = ['High card ' + SINGLE[sc[1]], 'Pair of ' + PLURAL[sc[1]], 'Two pair, ' + PLURAL[sc[1]] + ' and ' + PLURAL[sc[2]], 'Three ' + PLURAL[sc[1]], 'Straight, ' + SINGLE[sc[1]] + ' high', 'Flush, ' + SINGLE[sc[1]] + ' high', 'Full house, ' + PLURAL[sc[1]] + ' over ' + PLURAL[sc[2]], 'Four ' + PLURAL[sc[1]], sc[1] === 14 ? 'Royal flush' : 'Straight flush, ' + SINGLE[sc[1]] + ' high'];
+  return { name: names[c], cat: c, royal: c === 8 && sc[1] === 14 };
+}
+
+const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('');
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const int = v => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? n : NaN; };
+const fail = (msg, status = 400) => { const e = new Error(msg); e.status = status; return e; };
+const cleanName = n => String(n || '').replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, 14);
+
+function newCode() {
+  for (let i = 0; i < 60; i++) {
+    let c = '';
+    for (let j = 0; j < 4; j++) c += ALPHA[randInt(ALPHA.length)];
+    if (!rooms.has(c)) return c;
+  }
+  return null;
+}
+
+function makePlayer(name, stack) {
+  return { id: rid(3), token: rid(12), name, stack, connected: false, sitOut: false, inHand: false,
+    folded: false, allIn: false, bet: 0, contrib: 0, acted: false, leaving: false, hole: [], shown: false, handName: '' };
+}
+
+function parseSettings(o, base) {
+  const s = Object.assign({}, base);
+  if (o.startStack !== undefined) { const v = int(o.startStack); if (!(v >= 10 && v <= 10000000)) throw fail('Starting stack must be 10 – 10,000,000'); s.startStack = v; }
+  const bb = o.bb !== undefined ? int(o.bb) : s.bb;
+  const sb = o.sb !== undefined ? int(o.sb) : s.sb;
+  if (!(bb >= 0 && sb >= 0) || bb > s.startStack || sb > bb) throw fail('Blinds must satisfy 0 ≤ small ≤ big ≤ stack');
+  s.bb = bb; s.sb = sb;
+  if (o.dealCards !== undefined) s.dealCards = !!o.dealCards;
+  return s;
+}
+
+function createRoom(hostName, opts) {
+  if (rooms.size >= MAX_ROOMS) throw fail('Server is full, try again later', 503);
+  const settings = parseSettings(opts || {}, { startStack: 1000, sb: 5, bb: 10, dealCards: true });
+  const code = newCode();
+  if (!code) throw fail('Could not allocate a room code', 503);
+  const host = makePlayer(hostName, settings.startStack);
+  const room = { code, settings, players: [host], hostId: host.id, dealerIdx: -1, phase: 'lobby', street: null,
+    turnId: null, currentBet: 0, lastRaise: 1, handNo: 0, sd: null, roles: {}, log: [], lastResult: '',
+    clients: new Set(), lastActive: Date.now(), deck: [], board: [], boardN: 0, showAll: false, lastWinners: [], timer: null };
+  rooms.set(code, room);
+  addLog(room, `${host.name} opened the room`);
+  return { room, player: host };
+}
+
+/* ---------- helpers ---------- */
+const addLog = (room, text) => { room.log.push({ t: Date.now(), text }); if (room.log.length > 80) room.log.shift(); };
+const idxOf = (room, id) => room.players.findIndex(p => p.id === id);
+const getP = (room, id) => room.players.find(p => p.id === id);
+const canAct = p => p.inHand && !p.folded && !p.allIn && p.stack > 0;
+const live = room => room.players.filter(p => p.inHand && !p.folded);
+const totalPot = room => room.players.reduce((s, p) => s + p.contrib, 0);
+const needsAct = (room, p) => canAct(p) && (!p.acted || p.bet < room.currentBet);
+const fmt = n => n.toLocaleString('en-US');
+
+function put(p, x) {
+  x = Math.max(0, Math.min(x, p.stack));
+  p.stack -= x; p.bet += x; p.contrib += x;
+  if (p.stack === 0) p.allIn = true;
+  return x;
+}
+
+function nextToAct(room, fromIdx) {
+  const n = room.players.length;
+  for (let k = 1; k <= n; k++) {
+    const p = room.players[(fromIdx + k + n) % n];
+    if (needsAct(room, p)) return p;
+  }
+  return null;
+}
+
+function roundComplete(room) {
+  const act = room.players.filter(canAct);
+  if (act.length === 0) return true;
+  if (act.every(p => p.acted && p.bet === room.currentBet)) return true;
+  if (act.length === 1 && act[0].bet >= room.currentBet) return true;
+  return false;
+}
+
+/* ---------- hand flow ---------- */
+function startHand(room) {
+  const ps = room.players;
+  const el = ps.filter(p => p.stack > 0 && !p.sitOut && !p.leaving);
+  if (el.length < 2) throw fail('Need at least 2 players with chips');
+  ps.forEach(p => { p.bet = 0; p.contrib = 0; p.folded = false; p.allIn = false; p.acted = false; p.inHand = el.includes(p); p.hole = []; p.shown = false; p.handName = ''; });
+  room.handNo++; room.sd = null; room.lastResult = ''; room.lastWinners = []; room.board = []; room.boardN = 0; room.showAll = false;
+  if (room.settings.dealCards) {
+    room.deck = shuffled();
+    el.forEach(p => { p.hole = [room.deck.pop(), room.deck.pop()]; });
+    room.board = [room.deck.pop(), room.deck.pop(), room.deck.pop(), room.deck.pop(), room.deck.pop()];
+  }
+  const n = ps.length;
+  let d = room.dealerIdx;
+  do { d = (d + 1) % n; } while (!ps[d].inHand);
+  room.dealerIdx = d;
+  const nextIn = i => { let j = i; do { j = (j + 1) % n; } while (!ps[j].inHand); return j; };
+  const { sb, bb } = room.settings;
+  room.street = 'preflop'; room.phase = 'betting'; room.currentBet = 0; room.lastRaise = Math.max(bb, 1);
+  room.roles = { dealer: ps[d].id };
+  let from = d;
+  if (bb > 0) {
+    const hu = el.length === 2;
+    const sbI = hu ? d : nextIn(d), bbI = nextIn(sbI);
+    put(ps[sbI], sb); put(ps[bbI], bb);
+    room.currentBet = bb;
+    room.roles.sb = ps[sbI].id; room.roles.bb = ps[bbI].id;
+    addLog(room, `— Hand #${room.handNo} — ${ps[sbI].name} posts ${fmt(ps[sbI].bet)}, ${ps[bbI].name} posts ${fmt(ps[bbI].bet)}`);
+    from = bbI;
+  } else {
+    addLog(room, `— Hand #${room.handNo} — dealer is ${ps[d].name}`);
+  }
+  progress(room, from);
+}
+
+function progress(room, fromIdx) {
+  const lv = live(room);
+  if (lv.length === 1) return winUncontested(room, lv[0]);
+  for (let guard = 0; guard < 8; guard++) {
+    if (roundComplete(room)) {
+      if (room.street === 'river') return startShowdown(room);
+      if (room.settings.dealCards && room.players.filter(canAct).length <= 1) return beginRunout(room);
+      advanceStreet(room);
+      fromIdx = room.dealerIdx;
+      continue;
+    }
+    const p = nextToAct(room, fromIdx);
+    room.turnId = p ? p.id : null;
+    return;
+  }
+}
+
+function beginRunout(room) {
+  room.phase = 'runout'; room.turnId = null; room.showAll = true;
+  live(room).forEach(p => { p.shown = true; });
+  addLog(room, 'All-in — dealing out the board');
+  room.timer = setTimeout(() => runoutStep(room), 1400);
+}
+function runoutStep(room) {
+  room.timer = null;
+  if (room.phase !== 'runout') return;
+  if (room.street === 'river') startShowdown(room); else advanceStreet(room);
+  if (room.phase === 'runout') room.timer = setTimeout(() => runoutStep(room), 1600);
+  broadcast(room);
+}
+
+function advanceStreet(room) {
+  const order = ['preflop', 'flop', 'turn', 'river'];
+  room.street = order[order.indexOf(room.street) + 1];
+  room.boardN = { flop: 3, turn: 4, river: 5 }[room.street];
+  room.players.forEach(p => { p.bet = 0; p.acted = false; });
+  room.currentBet = 0; room.lastRaise = Math.max(room.settings.bb, 1);
+  room.turnId = null;
+  addLog(room, `${room.street[0].toUpperCase() + room.street.slice(1)} — pot ${fmt(totalPot(room))}`);
+}
+
+function computePots(room) {
+  const ps = room.players.filter(p => p.contrib > 0);
+  const levels = [...new Set(ps.map(p => p.contrib))].sort((a, b) => a - b);
+  const pots = []; let prev = 0, carry = 0;
+  for (const L of levels) {
+    let amount = carry; carry = 0;
+    for (const p of ps) amount += Math.max(0, Math.min(p.contrib, L) - Math.min(p.contrib, prev));
+    prev = L;
+    const elig = ps.filter(p => !p.folded && p.contrib >= L).map(p => p.id);
+    if (!elig.length) { if (pots.length) pots[pots.length - 1].amount += amount; else carry = amount; continue; }
+    const last = pots[pots.length - 1];
+    if (last && last.eligible.length === elig.length && last.eligible.every(id => elig.includes(id))) last.amount += amount;
+    else pots.push({ amount, eligible: elig, winners: [] });
+  }
+  pots.forEach(p => { if (p.eligible.length === 1) p.winners = [p.eligible[0]]; });
+  return pots;
+}
+
+function startShowdown(room) {
+  room.phase = 'showdown'; room.street = 'showdown'; room.turnId = null;
+  room.sd = computePots(room);
+  addLog(room, `Showdown — pot ${fmt(totalPot(room))}`);
+  if (!room.settings.dealCards) return;
+  room.boardN = 5; room.showAll = true;
+  const sc = new Map();
+  live(room).forEach(p => { p.shown = true; const s = bestHand([...p.hole, ...room.board]); sc.set(p.id, s); p.handName = handInfo(s).name; });
+  room.sd.forEach(pot => {
+    let best = null, w = [];
+    pot.eligible.forEach(id => { const s = sc.get(id), c = best ? cmp(s, best) : 1; if (c > 0) { best = s; w = [id]; } else if (c === 0) w.push(id); });
+    pot.winners = w;
+  });
+  awardPots(room);
+}
+
+function winUncontested(room, w) {
+  const total = totalPot(room);
+  w.stack += total;
+  room.lastResult = `${w.name} wins ${fmt(total)} — everyone else folded`; room.lastWinners = [w.id];
+  addLog(room, room.lastResult);
+  endHand(room);
+}
+
+function awardPots(room) {
+  const ps = room.players, n = ps.length;
+  const won = new Map();
+  room.sd.forEach((pot, i) => {
+    const order = pot.winners.map(id => idxOf(room, id)).sort((a, b) => ((a - room.dealerIdx - 1 + n) % n) - ((b - room.dealerIdx - 1 + n) % n));
+    const share = Math.floor(pot.amount / order.length), rem = pot.amount - share * order.length;
+    order.forEach((pi, k) => { const amt = share + (k < rem ? 1 : 0); ps[pi].stack += amt; won.set(ps[pi].id, (won.get(ps[pi].id) || 0) + amt); });
+  });
+  const parts = [...won].map(([id, amt]) => { const w = getP(room, id); return `${w.name} wins ${fmt(amt)}${w.handName ? ' with ' + w.handName : ''}`; });
+  room.lastResult = parts.join(' · '); room.lastWinners = [...won.keys()];
+  addLog(room, room.lastResult);
+  endHand(room);
+}
+
+function endHand(room) {
+  if (room.timer) { clearTimeout(room.timer); room.timer = null; }
+  room.phase = 'lobby'; room.street = null; room.turnId = null; room.currentBet = 0; room.sd = null; room.roles = {};
+  room.players.forEach(p => { p.bet = 0; p.contrib = 0; p.folded = false; p.allIn = false; p.acted = false; p.inHand = false; });
+  room.players.filter(p => p.leaving).forEach(p => removePlayer(room, p.id));
+}
+
+function removePlayer(room, id) {
+  const i = idxOf(room, id);
+  if (i < 0) return;
+  room.players.splice(i, 1);
+  if (i <= room.dealerIdx) room.dealerIdx--;
+  if (room.hostId === id) {
+    const nh = room.players.find(p => p.connected) || room.players[0];
+    room.hostId = nh ? nh.id : null;
+    if (nh) addLog(room, `${nh.name} is now the host`);
+  }
+  if (!room.players.length) rooms.delete(room.code);
+}
+
+/* ---------- actions ---------- */
+function turnGuard(room, p) {
+  if (room.phase !== 'betting') throw fail('No hand in progress');
+  if (room.turnId !== p.id) throw fail("It's not your turn");
+}
+const hostGuard = (room, p) => { if (room.hostId !== p.id) throw fail('Only the host can do that', 403); };
+
+function foldPlayer(room, p) {
+  p.folded = true;
+  addLog(room, `${p.name} folds`);
+  const wasTurn = room.turnId === p.id;
+  const n = room.players.length;
+  const cur = room.turnId && !wasTurn ? (idxOf(room, room.turnId) - 1 + n) % n : idxOf(room, p.id);
+  progress(room, cur);
+}
+
+function act(room, p, m) {
+  const ps = room.players;
+  switch (m.type) {
+    case 'fold': turnGuard(room, p); return foldPlayer(room, p);
+    case 'check': {
+      turnGuard(room, p);
+      if (room.currentBet > p.bet) throw fail('You must call or fold');
+      p.acted = true; addLog(room, `${p.name} checks`);
+      return progress(room, idxOf(room, p.id));
+    }
+    case 'call': case 'allin': case 'raise': {
+      turnGuard(room, p);
+      const toCall = room.currentBet - p.bet;
+      let to;
+      if (m.type === 'call') {
+        if (toCall <= 0) { p.acted = true; addLog(room, `${p.name} checks`); return progress(room, idxOf(room, p.id)); }
+        const x = put(p, toCall); p.acted = true;
+        addLog(room, `${p.name} calls ${fmt(x)}${p.allIn ? ' (all-in)' : ''}`);
+        return progress(room, idxOf(room, p.id));
+      }
+      to = m.type === 'allin' ? p.bet + p.stack : int(m.to);
+      if (m.type === 'allin' && p.stack <= toCall) return act(room, p, { type: 'call' });
+      if (!(to > room.currentBet)) throw fail(`Raise must be above ${fmt(room.currentBet)}`);
+      const need = to - p.bet;
+      if (need > p.stack) throw fail('Not enough chips');
+      const isAll = need === p.stack, size = to - room.currentBet;
+      if (size < room.lastRaise && !isAll) throw fail(`Minimum is ${fmt(room.currentBet + room.lastRaise)}`);
+      const verb = room.currentBet === 0 ? 'bets' : 'raises to';
+      put(p, need);
+      if (size >= room.lastRaise) { room.lastRaise = size; ps.forEach(q => { if (q !== p) q.acted = false; }); }
+      room.currentBet = to; p.acted = true;
+      addLog(room, `${p.name} ${verb} ${fmt(to)}${p.allIn ? ' (all-in)' : ''}`);
+      return progress(room, idxOf(room, p.id));
+    }
+    case 'sitOut': p.sitOut = !!m.value; return;
+    case 'rebuy': {
+      if (p.inHand) throw fail("Can't rebuy during a hand");
+      if (p.stack > 0) throw fail('You still have chips');
+      p.stack = room.settings.startStack; p.sitOut = false;
+      addLog(room, `${p.name} rebuys ${fmt(p.stack)}`); return;
+    }
+    case 'leave': {
+      if (p.inHand && room.phase !== 'lobby') {
+        p.leaving = true;
+        if (!p.folded && room.phase === 'betting') foldPlayer(room, p);
+        return;
+      }
+      addLog(room, `${p.name} left`); removePlayer(room, p.id); return;
+    }
+    case 'deal': hostGuard(room, p); if (room.phase !== 'lobby') throw fail('A hand is already running'); return startHand(room);
+    case 'pickWinner': {
+      hostGuard(room, p);
+      if (room.phase !== 'showdown') throw fail('Not at showdown');
+      const pot = room.sd[int(m.pot)]; const id = String(m.player);
+      if (!pot || !pot.eligible.includes(id)) throw fail('Invalid pick');
+      pot.winners = pot.winners.includes(id) ? pot.winners.filter(x => x !== id) : [...pot.winners, id];
+      return;
+    }
+    case 'award': {
+      hostGuard(room, p);
+      if (room.phase !== 'showdown') throw fail('Not at showdown');
+      if (room.sd.some(x => !x.winners.length)) throw fail('Pick a winner for every pot');
+      return awardPots(room);
+    }
+    case 'cancelHand': {
+      hostGuard(room, p);
+      if (room.phase === 'lobby') throw fail('No hand to cancel');
+      ps.forEach(q => { q.stack += q.contrib; });
+      addLog(room, 'Hand cancelled — chips returned'); room.lastResult = 'Hand cancelled — chips returned';
+      return endHand(room);
+    }
+    case 'forceFold': {
+      hostGuard(room, p);
+      const t = getP(room, String(m.player));
+      if (!t || room.phase !== 'betting' || !t.inHand || t.folded) throw fail("Can't fold that player");
+      return foldPlayer(room, t);
+    }
+    case 'settings': hostGuard(room, p); room.settings = parseSettings(m, room.settings); addLog(room, `Blinds set to ${room.settings.sb}/${room.settings.bb}`); return;
+    case 'addChips': {
+      hostGuard(room, p);
+      if (room.phase !== 'lobby') throw fail('Add chips between hands');
+      const t = getP(room, String(m.player)); const amt = int(m.amount);
+      if (!t || !(amt >= 1 && amt <= 10000000)) throw fail('Invalid amount');
+      t.stack += amt; addLog(room, `${t.name} gets +${fmt(amt)} chips`); return;
+    }
+    case 'kick': {
+      hostGuard(room, p);
+      if (room.phase !== 'lobby') throw fail('Kick between hands');
+      const t = getP(room, String(m.player));
+      if (!t || t.id === p.id) throw fail("Can't kick that player");
+      addLog(room, `${t.name} was removed`); t.kicked = true; removePlayer(room, t.id); return;
+    }
+    case 'makeHost': {
+      hostGuard(room, p);
+      const t = getP(room, String(m.player)); if (!t) throw fail('Unknown player');
+      room.hostId = t.id; addLog(room, `${t.name} is now the host`); return;
+    }
+    default: throw fail('Unknown action');
+  }
+}
+
+function join(room, name, token) {
+  if (token) { const ex = room.players.find(p => p.token === token); if (ex) return ex; }
+  if (!name) throw fail('Enter a name');
+  if (room.players.length >= MAX_PLAYERS) throw fail('Room is full (10 max)');
+  if (room.players.some(p => p.name.toLowerCase() === name.toLowerCase())) throw fail('That name is taken in this room');
+  const p = makePlayer(name, room.settings.startStack);
+  room.players.push(p);
+  addLog(room, `${p.name} joined`);
+  return p;
+}
+
+/* ---------- views & broadcast ---------- */
+function view(room, viewerId) {
+  const pot = totalPot(room), bets = room.players.reduce((s, p) => s + p.bet, 0);
+  const me = getP(room, viewerId);
+  const turn = getP(room, room.turnId);
+  const out = {
+    code: room.code, you: viewerId, hostId: room.hostId, phase: room.phase, street: room.street, handNo: room.handNo,
+    dealerId: room.roles.dealer || null, sbId: room.roles.sb || null, bbId: room.roles.bb || null,
+    turnId: room.turnId, currentBet: room.currentBet, pot, bets, settings: room.settings, lastResult: room.lastResult,
+    board: room.board.slice(0, room.boardN), winners: room.lastWinners,
+    turnToCall: turn ? Math.min(room.currentBet - turn.bet, turn.stack) : 0,
+    players: room.players.map(p => ({ id: p.id, name: p.name, stack: p.stack, bet: p.bet, contrib: p.contrib, folded: p.folded,
+      allIn: p.allIn, sitOut: p.sitOut, connected: p.connected, inHand: p.inHand, leaving: p.leaving,
+      cards: p.id === viewerId ? (p.hole.length ? p.hole : null) : (p.shown ? p.hole : null),
+      hasCards: p.hole.length > 0 && p.inHand && !p.folded && !p.shown,
+      handName: p.shown && p.hole.length ? handInfo(bestHand([...p.hole, ...room.board.slice(0, room.boardN)])).name : '' })),
+    sd: room.sd ? room.sd.map(x => ({ amount: x.amount, eligible: x.eligible, winners: x.winners })) : null,
+    log: room.log.slice(-40).map(l => l.text),
+  };
+  if (room.settings.dealCards) {
+    const shown = room.board.slice(0, room.boardN);
+    out.known = [...new Set([...(me ? me.hole : []), ...shown, ...room.players.filter(p => p.shown).flatMap(p => p.hole)])];
+    if (me && me.hole.length) out.myHand = handInfo(bestHand([...me.hole, ...shown]));
+  }
+  if (me && room.phase === 'betting' && me.inHand && !me.folded) {
+    const maxTo = me.bet + me.stack;
+    out.me = { toCall: Math.min(room.currentBet - me.bet, me.stack), maxTo, minTo: Math.min(room.currentBet + room.lastRaise, maxTo),
+      canRaise: me.stack > room.currentBet - me.bet };
+  }
+  return out;
+}
+
+function broadcast(room) {
+  for (const c of room.clients) { try { c.send(view(room, c.pid)); } catch (_) {} }
+  if (room.onChange) try { room.onChange(); } catch (_) {}
+}
+
+
+function serialize(room) { return JSON.stringify(room, (k, v) => (k === 'clients' || k === 'timer' || k === 'onChange') ? undefined : v); }
+function restore(json) {
+  const room = JSON.parse(json);
+  room.clients = new Set(); room.timer = null;
+  room.players.forEach(p => { p.connected = false; });
+  rooms.set(room.code, room);
+  if (room.phase === 'runout') room.timer = setTimeout(() => runoutStep(room), 1500);
+  return room;
+}
+return { rooms, createRoom, join, act, view, broadcast, cleanName, fail, serialize, restore, bestHand, handInfo, cmp };
+})();
+</script>
 <script>
 (() => {
 'use strict';
@@ -269,7 +732,7 @@ const store = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catc
 const hue = id => { let h = 0; for (const c of id) h = (h*31 + c.charCodeAt(0)) % 360; return h; };
 
 let freshBoardFrom = 99, freshHole = false;
-let S = null, session = null, es = null, sheet = null, raiseTo = 0, barKey = '', outs = 4, prevTurn = null, toastT;
+let S = null, session = null, sheet = null, raiseTo = 0, barKey = '', outs = 4, prevTurn = null, toastT;
 
 /* ---------- cards ---------- */
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
@@ -294,14 +757,166 @@ function chipStacks(amt, s = 22) {
 $('#logo').innerHTML = chipStacks(1625, 30);
 $('#brand').insertAdjacentHTML('afterbegin', chipStacks(25, 22));
 
-/* ---------- api ---------- */
-async function api(path, body) {
-  let r; try { r = await fetch(path, { method: 'POST', body: JSON.stringify(body) }); } catch { throw new Error('Cannot reach the server'); }
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.status = r.status; throw e; }
-  return j;
+/* ---------- network (peer-to-peer: the host's browser runs the game) ---------- */
+const PREFIX = 'chipstack-v3-';
+const PEER_OPTS = { debug: 0, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] } };
+let peer = null, hostRoom = null, guestConn = null, reqN = 0, retryT = null;
+const pending = new Map();
+const NOROOM = 'No room with that code, or the host has closed it';
+const conn = on => $('#conn').classList.toggle('off', !on);
+
+async function waitLib() {
+  for (let i = 0; i < 50 && !window.Peer; i++) await new Promise(r => setTimeout(r, 100));
+  if (!window.Peer) throw new Error('Could not load the connection library. Check your internet connection.');
 }
-const act = async (type, extra = {}) => { try { await api('/api/act', { code: session.code, token: session.token, type, ...extra }); } catch (e) { toast(e.message); } };
+async function openPeer(id) {
+  await waitLib();
+  return new Promise((res, rej) => {
+    const p = id ? new Peer(id, PEER_OPTS) : new Peer(PEER_OPTS);
+    const to = setTimeout(() => { try { p.destroy(); } catch {} rej(new Error("Can't reach the connection server. Check your internet.")); }, 15000);
+    p.on('open', () => { clearTimeout(to); res(p); });
+    p.on('error', e => { clearTimeout(to); if (!p.open) { try { p.destroy(); } catch {} rej(e); } });
+  });
+}
+function killPeer() { if (peer) { try { peer.destroy(); } catch {} } peer = null; }
+const errMsg = e => (e && e.status && e.message) || (e && e.message && !e.type ? e.message : 'Something went wrong');
+
+/* ----- host side ----- */
+async function hostCreate(name, opts) {
+  for (let tries = 0; tries < 6; tries++) {
+    const { room, player } = Engine.createRoom(name, opts);
+    try { peer = await openPeer(PREFIX + room.code); return startHosting(room, player.token); }
+    catch (e) { Engine.rooms.delete(room.code); if (e.type !== 'unavailable-id') throw new Error(errMsg(e)); }
+  }
+  throw new Error('Could not make a room code. Try again.');
+}
+async function hostResume(code, token) {
+  const json = store.get('chipstack.room.' + code); if (!json) throw new Error('Room not found on this device');
+  const room = Engine.rooms.get(code) || Engine.restore(json);
+  for (let tries = 0; ; tries++) { // after a refresh the old connection can take a moment to free the code
+    try { peer = await openPeer(PREFIX + code); break; }
+    catch (e) { if (e.type !== 'unavailable-id' || tries > 12) { Engine.rooms.delete(code); throw new Error(errMsg(e)); } await new Promise(r => setTimeout(r, 2500)); }
+  }
+  startHosting(room, token);
+}
+function startHosting(room, token) {
+  hostRoom = room;
+  const me = room.players.find(p => p.token === token);
+  me.connected = true;
+  room.clients.add({ pid: me.id, send: v => onState(v) });
+  room.onChange = () => store.set('chipstack.room.' + room.code, Engine.serialize(room));
+  peer.on('connection', c => {
+    c.on('data', m => onHostData(c, m));
+    const gone = () => onHostClose(c); c.on('close', gone); c.on('error', gone);
+  });
+  peer.on('disconnected', () => setTimeout(() => { try { if (peer && !peer.destroyed) peer.reconnect(); } catch {} }, 2000));
+  peer.on('error', e => { if (['network', 'server-error', 'socket-error'].includes(e.type)) conn(false); });
+  peer.on('open', () => conn(true));
+  enter(room.code, token, 'host');
+  Engine.broadcast(room);
+}
+function onHostData(c, m) {
+  const room = hostRoom; if (!room || !m || typeof m !== 'object') return;
+  const reply = o => { try { c.send({ k: 'res', id: m.id, ...o }); } catch {} };
+  try {
+    if (m.k === 'join') {
+      const p = Engine.join(room, Engine.cleanName(m.name), typeof m.token === 'string' ? m.token : undefined);
+      if (!c.client) { c.client = { pid: p.id, send: v => { if (c.open) c.send({ k: 'state', v }); }, kill: () => { try { c.send({ k: 'gone' }); } catch {} setTimeout(() => c.close(), 400); } }; room.clients.add(c.client); }
+      c.client.pid = p.id; p.connected = true;
+      reply({ ok: true, token: p.token });
+      syncHost();
+    } else if (m.k === 'act') {
+      const p = c.client && room.players.find(x => x.id === c.client.pid && x.token === m.token);
+      if (!p) throw Engine.fail('You are not in this room');
+      Engine.act(room, p, Object(m.body));
+      reply({ ok: true });
+      syncHost();
+    }
+  } catch (e) { reply({ error: e.status ? e.message : 'Something went wrong' }); if (!e.status) console.error(e); }
+}
+function onHostClose(c) {
+  const room = hostRoom; if (!room || !c.client || !room.clients.has(c.client)) return;
+  room.clients.delete(c.client);
+  const p = room.players.find(x => x.id === c.client.pid);
+  if (p && ![...room.clients].some(x => x.pid === p.id)) p.connected = false;
+  Engine.broadcast(room);
+}
+function syncHost() {
+  const room = hostRoom; Engine.broadcast(room);
+  for (const c of [...room.clients]) if (!room.players.some(p => p.id === c.pid)) { room.clients.delete(c); if (c.kill) c.kill(); }
+}
+function endGame() {
+  if (!hostRoom) return;
+  for (const c of hostRoom.clients) if (c.kill) { try { c.kill(); } catch {} }
+  store.del('chipstack.room.' + hostRoom.code);
+  const code = hostRoom.code; Engine.rooms.delete(code); hostRoom = null;
+  setTimeout(killPeer, 500);
+  leaveToLanding('Game ended');
+}
+
+/* ----- guest side ----- */
+async function guestConnect(code, name, token) {
+  if (!peer || peer.destroyed || peer.disconnected) { killPeer(); peer = await openPeer(null); }
+  return new Promise((res, rej) => {
+    const c = peer.connect(PREFIX + code, { reliable: true });
+    let done = false;
+    const finish = (err, val) => { if (done) return; done = true; clearTimeout(to); peer && peer.off('error', onErr); if (err) { try { c.close(); } catch {} rej(err); } else res(val); };
+    const to = setTimeout(() => finish(new Error(NOROOM)), 15000);
+    const onErr = e => { if (e.type === 'peer-unavailable') finish(new Error(NOROOM)); else if (!['network', 'disconnected'].includes(e.type)) finish(new Error(errMsg(e))); };
+    peer.on('error', onErr);
+    c.on('open', async () => {
+      if (guestConn && guestConn !== c) { try { guestConn.close(); } catch {} }
+      guestConn = c; wireGuest(c);
+      try { const r = await guestReq({ k: 'join', name, token }); finish(null, r.token); } catch (e) { guestConn = null; finish(e); }
+    });
+  });
+}
+function wireGuest(c) {
+  c.on('data', m => {
+    if (!m || typeof m !== 'object') return;
+    if (m.k === 'res') { const p = pending.get(m.id); if (p) { pending.delete(m.id); clearTimeout(p.to); m.error ? p.rej(new Error(m.error)) : p.res(m); } }
+    else if (m.k === 'state' && guestConn === c) onState(m.v);
+    else if (m.k === 'gone') { guestConn = null; leaveToLanding('You were removed from the room'); }
+  });
+  c.on('close', () => {
+    if (guestConn !== c) return;
+    guestConn = null;
+    if (session && session.role === 'guest') { conn(false); scheduleReconnect(); }
+  });
+}
+function guestReq(msg) {
+  return new Promise((res, rej) => {
+    if (!guestConn || !guestConn.open) return rej(new Error('Not connected to the host. Reconnecting…'));
+    const id = ++reqN;
+    const to = setTimeout(() => { pending.delete(id); rej(new Error('The host did not answer. Check your connection.')); }, 9000);
+    pending.set(id, { res, rej, to });
+    guestConn.send({ id, ...msg });
+  });
+}
+function scheduleReconnect(delay = 2500) {
+  clearTimeout(retryT);
+  retryT = setTimeout(async () => {
+    if (!session || session.role !== 'guest' || guestConn) return;
+    try { await guestConnect(session.code, session.name, session.token); conn(true); }
+    catch (e) { if (/not in this room|removed/i.test(e.message)) return leaveToLanding(e.message); scheduleReconnect(4000); }
+  }, delay);
+}
+
+const actRaw = async (type, extra = {}) => {
+  if (!session) return;
+  if (session.role === 'host') {
+    try {
+      const p = hostRoom.players.find(x => x.token === session.token);
+      if (!p) throw Engine.fail('You are not in this room');
+      Engine.act(hostRoom, p, { type, ...extra });
+      syncHost();
+    } catch (e) { toast(e.status ? e.message : 'Something went wrong'); if (!e.status) console.error(e); throw e; }
+    return;
+  }
+  try { await guestReq({ k: 'act', token: session.token, body: { type, ...extra } }); }
+  catch (e) { toast(e.message); throw e; }
+};
+const act = (type, extra) => { const p = actRaw(type, extra); p.catch(() => {}); return p; };
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 
 /* ---------- landing ---------- */
@@ -318,55 +933,49 @@ const needName = () => { const n = $('#name').value.trim(); if (!n) { toast('Ent
 $('#createBtn').onclick = async () => {
   const name = needName(); if (!name) return;
   try {
-    const r = await api('/api/create', { name, startStack: intIn('#stack', 1000), sb: intIn('#sb', 0), bb: intIn('#bb', 0), dealCards: $('#dealCards').checked });
-    enter(r.code, r.token);
-  } catch (e) { toast(e.message); }
+    busy('#createBtn', 'Opening room…');
+    await hostCreate(name, { startStack: intIn('#stack', 1000), sb: intIn('#sb', 0), bb: intIn('#bb', 0), dealCards: $('#dealCards').checked });
+  } catch (e) { toast(e.message); killPeer(); } finally { busy('#createBtn'); }
 };
 $('#joinBtn').onclick = async () => {
   const name = needName(); if (!name) return;
   const code = $('#code').value.trim();
   if (code.length !== 4) return toast('Codes are 4 characters');
   const prev = store.get('chipstack.session');
+  if (prev && prev.role === 'host' && prev.code === code && store.get('chipstack.room.' + code)) return resumeHost(prev);
   try {
-    const r = await api('/api/join', { code, name, token: prev && prev.code === code ? prev.token : undefined });
-    enter(r.code, r.token);
-  } catch (e) { toast(e.message); }
+    busy('#joinBtn', 'Connecting…');
+    const token = await guestConnect(code, name, prev && prev.code === code ? prev.token : undefined);
+    enter(code, token, 'guest', name);
+  } catch (e) { toast(e.message); } finally { busy('#joinBtn'); }
 };
+function busy(sel, label) { const b = $(sel); if (label) { b.dataset.l = b.dataset.l || b.textContent; b.textContent = label; b.disabled = true; } else { if (b.dataset.l) b.textContent = b.dataset.l; b.disabled = false; } }
+async function resumeHost(saved) {
+  try { busy('#createBtn', 'Reopening room…'); await hostResume(saved.code, saved.token); }
+  catch (e) { toast('Could not reopen room: ' + e.message); } finally { busy('#createBtn'); }
+}
 $('#code').onkeydown = e => { if (e.key === 'Enter') $('#joinBtn').click(); };
 $('#name').onkeydown = e => { if (e.key === 'Enter') ($('#joinBox').hidden ? $('#createBtn') : $('#joinBtn')).click(); };
 
-function enter(code, token) {
-  session = { code, token };
+function enter(code, token, role, name) {
+  session = { code, token, role, name: name || (session && session.name) || store.get('chipstack.name') || '' };
   store.set('chipstack.session', session);
   history.replaceState(null, '', '#' + code);
-  $('#landing').hidden = true; $('#app').hidden = false;
-  connect();
+  $('#landing').hidden = true; $('#app').hidden = false; conn(true);
 }
 function leaveToLanding(msg) {
-  if (es) { es.close(); es = null; }
+  clearTimeout(retryT);
+  if (session && session.role === 'guest') { const c = guestConn; guestConn = null; if (c) { try { c.close(); } catch {} } killPeer(); }
   S = null; session = null; sheet = null; $('#overlay').hidden = true;
-  store.del('chipstack.session'); history.replaceState(null, '', location.pathname);
+  store.del('chipstack.session'); history.replaceState(null, '', location.pathname + location.search);
   $('#app').hidden = true; $('#landing').hidden = false; $('#resume').hidden = true; document.title = 'Chipstack — play poker online with friends';
   if (msg) toast(msg);
 }
-
-/* ---------- realtime ---------- */
-function connect() {
-  if (es) es.close();
-  es = new EventSource(`/api/events?code=${encodeURIComponent(session.code)}&token=${encodeURIComponent(session.token)}`);
-  es.onopen = () => $('#conn').classList.remove('off');
-  es.onmessage = ev => {
-    const first = !S; S = JSON.parse(ev.data);
-    if (!S.players.some(p => p.id === S.you)) return leaveToLanding('You were removed from the room');
-    $('#conn').classList.remove('off');
-    render(first);
-  };
-  es.onerror = () => {
-    $('#conn').classList.add('off');
-    if (es.readyState === 2) { // server refused: room gone or token invalid
-      leaveToLanding('That room has ended');
-    }
-  };
+function onState(v) {
+  const first = !S; S = v;
+  if (!S.players.some(p => p.id === S.you)) return leaveToLanding('You were removed from the room');
+  if (session && session.role === 'guest') conn(true);
+  render(first);
 }
 
 /* ---------- odds math ---------- */
@@ -480,7 +1089,7 @@ function infoRow(m) {
 function lobbyBar(m) {
   const elig = S.players.filter(p => p.stack > 0 && !p.sitOut).length;
   let h = `<div class="info"><span>Stack <b>${fmt(m.stack)}</b></span><span>Blinds <b>${fmt(S.settings.sb)}/${fmt(S.settings.bb)}</b></span><span>${S.players.length} player${S.players.length > 1 ? 's' : ''}</span></div>`;
-  if (isHost()) h += `<button class="btn gold" style="width:100%" data-a="deal" ${elig < 2 ? 'disabled' : ''}>Deal hand ${S.handNo + 1}</button><p class="hint" style="margin-top:8px">Share code <b class="mono" style="color:var(--gold)">${esc(S.code)}</b> — friends tap “Join with code”.</p>`;
+  if (isHost()) h += `<button class="btn gold" style="width:100%" data-a="deal" ${elig < 2 ? 'disabled' : ''}>Deal hand ${S.handNo + 1}</button><p class="hint" style="margin-top:8px">Share code <b class="mono" style="color:var(--gold)">${esc(S.code)}</b> — friends tap “Join with code”. Keep this tab open: the game runs on your device.</p>`;
   else h += `<p class="hint">Waiting for the host to deal…</p>`;
   h += `<div class="two">${m.stack === 0 ? '<button class="btn ghost" data-a="rebuy">Rebuy ' + fmt(S.settings.startStack) + '</button>' : ''}<button class="btn ghost" data-a="sitOut" data-v="${m.sitOut ? 0 : 1}">${m.sitOut ? 'Sit back in' : 'Sit out next hand'}</button></div>`;
   return h;
@@ -641,7 +1250,6 @@ function playersBody() {
     let acts = '';
     if (host && p.id !== S.you) {
       if (S.phase === 'betting' && p.inHand && !p.folded) acts += `<button class="mini d" data-s="forceFold" data-p="${p.id}">Fold</button>`;
-      acts += `<button class="mini" data-s="makeHost" data-p="${p.id}">Make host</button>`;
       if (lobby) acts += `<button class="mini d" data-s="kick" data-p="${p.id}">Kick</button>`;
     }
     const add = host && lobby ? `<div class="addrow"><input inputmode="numeric" placeholder="Add chips" id="add-${p.id}"><button class="mini" data-s="addChips" data-p="${p.id}">+ Add</button></div>` : '';
@@ -649,18 +1257,19 @@ function playersBody() {
   }).join('');
   if (host) h += `<div class="h3">Table settings (next hand)</div><label class="chk" style="margin:0 0 10px"><input type="checkbox" id="setDeal" ${S.settings.dealCards ? 'checked' : ''}><span>Deal the cards (hole cards, flop, turn, river). Off = chip counter only.</span></label><div style="display:flex;gap:8px"><input class="inp mono" id="setSb" inputmode="numeric" value="${S.settings.sb}" aria-label="Small blind"><input class="inp mono" id="setBb" inputmode="numeric" value="${S.settings.bb}" aria-label="Big blind"><button class="btn gold" data-s="settings" style="padding:10px 16px">Save</button></div>`;
   if (host && S.phase !== 'lobby') h += `<div class="h3">Hand</div><button class="btn red" data-s="cancelHand" style="width:100%">Cancel hand &amp; return chips</button>`;
-  h += `<div class="h3">You</div><div class="two" style="margin-top:0"><button class="btn ghost" data-s="sitOut" data-v="${m.sitOut ? 0 : 1}">${m.sitOut ? 'Sit back in' : 'Sit out next hand'}</button><button class="btn red" data-s="leave" id="leaveBtn">${leaveArmed ? 'Tap again to leave' : 'Leave room'}</button></div>`;
+  h += `<div class="h3">You</div><div class="two" style="margin-top:0"><button class="btn ghost" data-s="sitOut" data-v="${m.sitOut ? 0 : 1}">${m.sitOut ? 'Sit back in' : 'Sit out next hand'}</button><button class="btn red" data-s="leave" id="leaveBtn">${leaveArmed ? 'Tap again to confirm' : session.role === 'host' ? 'End game' : 'Leave room'}</button></div>${session.role === 'host' ? '<p class="hint" style="margin-top:8px">The game runs in this tab on your device. Keep it open; if you refresh, the room comes back with everyone’s chips.</p>' : ''}`;
   return h;
 }
 $('#overlay').addEventListener('click', async e => {
   const b = e.target.closest('button[data-s]'); if (!b) return;
   const a = b.dataset.s, p = b.dataset.p;
   if (a === 'addChips') { const v = parseInt(($('#add-' + p).value || '').replace(/\D/g, ''), 10); if (!v) return toast('Enter an amount'); return act('addChips', { player: p, amount: v }); }
-  if (a === 'settings') return act('settings', { sb: intIn('#setSb', 0), bb: intIn('#setBb', 0), dealCards: $('#setDeal').checked }).then(() => toast('Settings saved for the next hand'));
+  if (a === 'settings') return act('settings', { sb: intIn('#setSb', 0), bb: intIn('#setBb', 0), dealCards: $('#setDeal').checked }).then(() => toast('Settings saved for the next hand'), () => {});
   if (a === 'sitOut') return act('sitOut', { value: b.dataset.v === '1' });
   if (a === 'leave') {
     if (!leaveArmed) { leaveArmed = true; renderSheet(); setTimeout(() => { leaveArmed = false; if (sheet) renderSheet(); }, 3000); return; }
-    try { await api('/api/act', { code: session.code, token: session.token, type: 'leave' }); } catch {}
+    if (session.role === 'host') return endGame();
+    try { await actRaw('leave'); } catch {}
     return leaveToLanding('You left the room');
   }
   if (a === 'cancelHand') { closeSheet(); return act('cancelHand'); }
@@ -672,11 +1281,14 @@ $('#btnLog').onclick = () => openSheet('log');
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheet) closeSheet(); });
 
 $('#copyBtn').onclick = async () => {
-  const url = location.origin + location.pathname + '#' + (S ? S.code : '');
-  try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch { toast(url); }
+  const code = S ? S.code : '';
+  const local = location.protocol === 'file:';
+  const text = local ? code : location.origin + location.pathname + '#' + code;
+  try { await navigator.clipboard.writeText(text); toast(local ? `Code ${code} copied` : 'Invite link copied'); } catch { toast(text); }
 };
 window.addEventListener('resize', () => { if (S) renderTable(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S) { document.title = `Chipstack · ${S.code}`; if (es && es.readyState === 2) connect(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S) { document.title = `Chipstack · ${S.code}`; if (session && session.role === 'guest' && !guestConn) scheduleReconnect(0); } });
+window.addEventListener('beforeunload', e => { if (session && session.role === 'host' && hostRoom) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- boot ---------- */
 (function boot() {
@@ -684,8 +1296,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S)
   const saved = store.get('chipstack.session');
   if (hash) { showTab(true); $('#code').value = hash; }
   if (saved && saved.code && saved.token && (!hash || hash === saved.code)) {
-    // try to resume silently
-    fetch(`/api/check?code=${encodeURIComponent(saved.code)}&token=${encodeURIComponent(saved.token)}`).then(r => r.json()).then(j => { if (j.ok) enter(saved.code, saved.token); else store.del('chipstack.session'); }).catch(() => {});
+    if (saved.role === 'host' && store.get('chipstack.room.' + saved.code)) resumeHost(saved);
+    else if (saved.role === 'guest') {
+      $('#code').value = saved.code; showTab(true); busy('#joinBtn', 'Reconnecting…');
+      guestConnect(saved.code, saved.name, saved.token).then(t => enter(saved.code, t, 'guest', saved.name)).catch(() => {}).finally(() => busy('#joinBtn'));
+    }
   }
   if (hash && !(saved && saved.code === hash)) setTimeout(() => $('#name').value ? $('#joinBtn').focus() : $('#name').focus(), 50);
 })();
