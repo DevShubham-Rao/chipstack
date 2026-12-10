@@ -1,0 +1,9 @@
+{
+  "name": "chipstack",
+  "version": "1.0.0",
+  "description": "Live online poker chip counter with rooms, join codes, pot display and pot odds",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "license": "MIT"
+}
