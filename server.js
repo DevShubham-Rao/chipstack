@@ -473,6 +473,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return fs.createReadStream(INDEX).pipe(res);
     }
+    if (req.method === 'GET' && url.pathname === '/api/check') { // always 200, so a stale saved room doesn't log a 404
+      const r = rooms.get(String(url.searchParams.get('code') || '').toUpperCase());
+      return send(res, 200, { ok: !!(r && r.players.some(p => p.token === url.searchParams.get('token'))) });
+    }
     if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, { ok: true, rooms: rooms.size });
 
     if (req.method === 'GET' && url.pathname === '/api/events') {

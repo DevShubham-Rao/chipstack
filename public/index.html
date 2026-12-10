@@ -685,7 +685,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S)
   if (hash) { showTab(true); $('#code').value = hash; }
   if (saved && saved.code && saved.token && (!hash || hash === saved.code)) {
     // try to resume silently
-    api('/api/join', { code: saved.code, token: saved.token }).then(r => enter(r.code, r.token)).catch(() => { store.del('chipstack.session'); });
+    fetch(`/api/check?code=${encodeURIComponent(saved.code)}&token=${encodeURIComponent(saved.token)}`).then(r => r.json()).then(j => { if (j.ok) enter(saved.code, saved.token); else store.del('chipstack.session'); }).catch(() => {});
   }
   if (hash && !(saved && saved.code === hash)) setTimeout(() => $('#name').value ? $('#joinBtn').focus() : $('#name').focus(), 50);
 })();
